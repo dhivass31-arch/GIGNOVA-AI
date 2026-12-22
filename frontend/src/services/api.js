@@ -1,10 +1,9 @@
-
 import axios from "axios";
 
-const API_BASE_URL = "http://127.0.0.1:5000/api";
+const API_BASE = "https://gignova-ai.onrender.com/api";
 
 const API = axios.create({
-  baseURL: API_BASE_URL,
+  baseURL: API_BASE,
   timeout: 60000,
   headers: {
     "Content-Type": "application/json",
@@ -31,16 +30,15 @@ export const sendChatMessage = async (
   } catch (error) {
     throw new Error(
       error.response?.data?.error ||
-      error.response?.data?.message ||
-      error.message ||
-      "Failed to send chat message."
+        error.response?.data?.message ||
+        error.message ||
+        "Failed to send chat message."
     );
   }
 };
 
 // ==========================================
 // AI CHAT - REAL-TIME STREAMING
-// Compatible with AIAssistant.jsx
 // ==========================================
 
 export const streamChatMessage = async (
@@ -49,29 +47,22 @@ export const streamChatMessage = async (
   webSearch = false,
   callbacks = {}
 ) => {
-  const {
-    signal,
-    onMetadata,
-    onChunk,
-  } = callbacks || {};
+  const { signal, onMetadata, onChunk } = callbacks || {};
 
   let response;
 
   try {
-    response = await fetch(`${API_BASE_URL}/chat/stream`, {
+    response = await fetch(`${API_BASE}/chat/stream`, {
       method: "POST",
-
       headers: {
         "Content-Type": "application/json",
         Accept: "text/event-stream",
       },
-
       body: JSON.stringify({
         message,
         history,
         web_search: webSearch,
       }),
-
       signal,
     });
   } catch (error) {
@@ -84,16 +75,11 @@ export const streamChatMessage = async (
     );
   }
 
-  // ==========================================
-  // HTTP ERROR HANDLING
-  // ==========================================
-
   if (!response.ok) {
     let errorMessage = "Streaming request failed.";
 
     try {
       const errorData = await response.json();
-
       errorMessage =
         errorData.error ||
         errorData.message ||
@@ -101,17 +87,11 @@ export const streamChatMessage = async (
     } catch {
       try {
         errorMessage = await response.text();
-      } catch {
-        // Keep default error
-      }
+      } catch {}
     }
 
     throw new Error(errorMessage);
   }
-
-  // ==========================================
-  // STREAM SUPPORT CHECK
-  // ==========================================
 
   if (!response.body) {
     throw new Error(
@@ -126,23 +106,15 @@ export const streamChatMessage = async (
   let completeText = "";
   let metadata = {};
 
-  // ==========================================
-  // SSE EVENT PROCESSOR
-  // ==========================================
-
   const processEvent = (eventText) => {
     const lines = eventText.split(/\r?\n/);
 
     for (const line of lines) {
-      if (!line.startsWith("data:")) {
-        continue;
-      }
+      if (!line.startsWith("data:")) continue;
 
       const rawData = line.slice(5).trim();
 
-      if (!rawData || rawData === "[DONE]") {
-        continue;
-      }
+      if (!rawData || rawData === "[DONE]") continue;
 
       let payload;
 
@@ -152,10 +124,6 @@ export const streamChatMessage = async (
         continue;
       }
 
-      // ==========================================
-      // METADATA
-      // ==========================================
-
       if (payload.type === "metadata") {
         metadata = {
           ...metadata,
@@ -163,37 +131,19 @@ export const streamChatMessage = async (
         };
 
         onMetadata?.(payload);
-      }
-
-      // ==========================================
-      // AI CONTENT CHUNKS
-      // ==========================================
-
-      else if (payload.type === "content") {
+      } else if (payload.type === "content") {
         const chunk = payload.content || "";
 
         completeText += chunk;
 
         onChunk?.(chunk, completeText);
-      }
-
-      // ==========================================
-      // STREAM ERROR
-      // ==========================================
-
-      else if (payload.type === "error") {
+      } else if (payload.type === "error") {
         throw new Error(
           payload.error ||
-          payload.message ||
-          "AI stream error."
+            payload.message ||
+            "AI stream error."
         );
-      }
-
-      // ==========================================
-      // STREAM COMPLETED
-      // ==========================================
-
-      else if (payload.type === "done") {
+      } else if (payload.type === "done") {
         return true;
       }
     }
@@ -201,24 +151,17 @@ export const streamChatMessage = async (
     return false;
   };
 
-  // ==========================================
-  // READ STREAM
-  // ==========================================
-
   try {
     while (true) {
       const { value, done } = await reader.read();
 
-      if (done) {
-        break;
-      }
+      if (done) break;
 
       buffer += decoder.decode(value, {
         stream: true,
       });
 
       const events = buffer.split(/\r?\n\r?\n/);
-
       buffer = events.pop() || "";
 
       for (const eventText of events) {
@@ -236,10 +179,6 @@ export const streamChatMessage = async (
         }
       }
     }
-
-    // ==========================================
-    // PROCESS FINAL BUFFER
-    // ==========================================
 
     buffer += decoder.decode();
 
@@ -282,8 +221,8 @@ export const searchWeb = async (query) => {
   } catch (error) {
     throw new Error(
       error.response?.data?.error ||
-      error.message ||
-      "Web search failed."
+        error.message ||
+        "Web search failed."
     );
   }
 };
@@ -302,8 +241,8 @@ export const scanJob = async (description) => {
   } catch (error) {
     throw new Error(
       error.response?.data?.error ||
-      error.message ||
-      "Job scanning failed."
+        error.message ||
+        "Job scanning failed."
     );
   }
 };
@@ -323,8 +262,8 @@ export const analyzeClient = async (clientData) => {
   } catch (error) {
     throw new Error(
       error.response?.data?.error ||
-      error.message ||
-      "Client analysis failed."
+        error.message ||
+        "Client analysis failed."
     );
   }
 };
@@ -344,8 +283,8 @@ export const getPricing = async (pricingData) => {
   } catch (error) {
     throw new Error(
       error.response?.data?.error ||
-      error.message ||
-      "Pricing request failed."
+        error.message ||
+        "Pricing request failed."
     );
   }
 };
@@ -367,8 +306,8 @@ export const generateProposal = async (
   } catch (error) {
     throw new Error(
       error.response?.data?.error ||
-      error.message ||
-      "Proposal generation failed."
+        error.message ||
+        "Proposal generation failed."
     );
   }
 };
@@ -385,8 +324,8 @@ export const checkBackend = async () => {
   } catch (error) {
     throw new Error(
       error.response?.data?.error ||
-      error.message ||
-      "Backend health check failed."
+        error.message ||
+        "Backend health check failed."
     );
   }
 };
