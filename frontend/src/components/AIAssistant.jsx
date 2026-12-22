@@ -12,7 +12,7 @@ import {
   BookmarkPlus,
 } from "lucide-react";
 
-const API_BASE = "http://127.0.0.1:5000";
+const API_BASE = "https://gignova-ai.onrender.com";
 const CHAT_STORAGE_KEY = "gignova_chats_v1";
 const FOLDER_STORAGE_KEY = "gignova_folders_v1";
 

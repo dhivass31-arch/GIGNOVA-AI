@@ -13,7 +13,7 @@ import {
   Loader2,
 } from "lucide-react";
 
-const API_BASE_URL = "http://127.0.0.1:5000/api";
+const API_BASE_URL = "https://gignova-ai.onrender.com";
 
 export default function Login() {
   const navigate = useNavigate();
