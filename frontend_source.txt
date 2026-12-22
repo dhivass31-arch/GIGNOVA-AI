@@ -165,7 +165,7 @@ import {
   BookmarkPlus,
 } from "lucide-react";
 
-const API_BASE = "http://127.0.0.1:5000";
+const API_BASE = "https://gignova-ai.onrender.com";
 const CHAT_STORAGE_KEY = "gignova_chats_v1";
 const FOLDER_STORAGE_KEY = "gignova_folders_v1";
 
@@ -8246,7 +8246,7 @@ const styles = {
 
 import axios from "axios";
 
-const API_BASE_URL = "http://127.0.0.1:5000/api";
+const API_BASE_URL = "https://gignova-ai.onrender.com/api";
 
 const API = axios.create({
   baseURL: API_BASE_URL,

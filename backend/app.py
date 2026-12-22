@@ -1,6 +1,9 @@
 import os
 import json
 import re
+import sqlite3
+import secrets
+
 from pathlib import Path
 from datetime import datetime
 from threading import RLock
@@ -9,6 +12,9 @@ from flask import Flask, request, jsonify, Response, stream_with_context
 from flask_cors import CORS
 from dotenv import load_dotenv
 from groq import Groq
+
+from werkzeug.security import generate_password_hash, check_password_hash
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 # =========================================================
 # GIGNOVA AI BACKEND v8.0.0
@@ -63,7 +69,298 @@ MAX_HISTORY_ITEMS = 20
 MAX_SEARCH_RESULTS = 5
 MAX_MEMORY_ITEMS = 100
 MAX_CLIENT_DATA_LENGTH = 20000
+# =========================================================
+# AUTHENTICATION CONFIGURATION
+# =========================================================
 
+AUTH_SECRET_KEY = os.getenv(
+    "AUTH_SECRET_KEY",
+    secrets.token_hex(32)
+)
+
+auth_serializer = URLSafeTimedSerializer(
+    AUTH_SECRET_KEY,
+    salt="gignova-auth-token"
+)
+
+AUTH_TOKEN_MAX_AGE = 60 * 60 * 24 * 7
+
+AUTH_DATABASE = BASE_DIR / "gignova_users.db"
+
+
+# =========================================================
+# AUTH DATABASE
+# =========================================================
+
+def get_auth_db():
+    connection = sqlite3.connect(
+        AUTH_DATABASE,
+        timeout=10
+    )
+
+    connection.row_factory = sqlite3.Row
+
+    return connection
+
+
+def init_auth_database():
+    connection = get_auth_db()
+
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+
+        connection.commit()
+
+        print("Authentication Database Initialized.")
+
+    finally:
+        connection.close()
+
+
+# =========================================================
+# AUTH TOKEN HELPERS
+# =========================================================
+
+def create_auth_token(user_id):
+    return auth_serializer.dumps({
+        "user_id": user_id
+    })
+
+
+def decode_auth_token(token):
+    try:
+        data = auth_serializer.loads(
+            token,
+            max_age=AUTH_TOKEN_MAX_AGE
+        )
+
+        return data.get("user_id")
+
+    except (BadSignature, SignatureExpired):
+        return None
+
+
+def get_authenticated_user():
+    authorization = request.headers.get(
+        "Authorization",
+        ""
+    )
+
+    if not authorization.startswith("Bearer "):
+        return None
+
+    token = authorization.replace(
+        "Bearer ",
+        "",
+        1
+    ).strip()
+
+    user_id = decode_auth_token(token)
+
+    if not user_id:
+        return None
+
+    connection = get_auth_db()
+
+    try:
+        user = connection.execute(
+            "SELECT id, name, email FROM users WHERE id = ?",
+            (user_id,)
+        ).fetchone()
+
+        return dict(user) if user else None
+
+    finally:
+        connection.close()
+
+
+# =========================================================
+# SIGNUP API
+# =========================================================
+
+@app.route("/api/auth/signup", methods=["POST"])
+def auth_signup():
+    data = get_request_data()
+
+    name = safe_string(data.get("name", ""), 100)
+    email = safe_string(data.get("email", ""), 255).lower()
+    password = data.get("password", "")
+
+    if not name or not email or not password:
+        return safe_error_response(
+            "Name, email and password are required.",
+            400
+        )
+
+    if not re.match(
+        r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$",
+        email
+    ):
+        return safe_error_response(
+            "Invalid email address.",
+            400
+        )
+
+    if not isinstance(password, str) or len(password) < 8:
+        return safe_error_response(
+            "Password must contain at least 8 characters.",
+            400
+        )
+
+    if len(password) > 128:
+        return safe_error_response(
+            "Password is too long.",
+            400
+        )
+
+    password_hash = generate_password_hash(password)
+
+    connection = get_auth_db()
+
+    try:
+        cursor = connection.execute("""
+            INSERT INTO users (
+                name,
+                email,
+                password_hash,
+                created_at
+            )
+            VALUES (?, ?, ?, ?)
+        """, (
+            name,
+            email,
+            password_hash,
+            current_timestamp()
+        ))
+
+        connection.commit()
+
+        user_id = cursor.lastrowid
+
+        token = create_auth_token(user_id)
+
+        return jsonify({
+            "success": True,
+            "message": "Account created successfully.",
+            "token": token,
+            "user": {
+                "id": user_id,
+                "name": name,
+                "email": email
+            }
+        }), 201
+
+    except sqlite3.IntegrityError:
+        return safe_error_response(
+            "Email already registered.",
+            409
+        )
+
+    finally:
+        connection.close()
+
+
+# =========================================================
+# LOGIN API
+# =========================================================
+
+@app.route("/api/auth/login", methods=["POST"])
+def auth_login():
+    data = get_request_data()
+
+    email = safe_string(
+        data.get("email", ""),
+        255
+    ).lower()
+
+    password = data.get("password", "")
+
+    if not email or not password:
+        return safe_error_response(
+            "Email and password are required.",
+            400
+        )
+
+    if not isinstance(password, str):
+        return safe_error_response(
+            "Invalid password.",
+            400
+        )
+
+    connection = get_auth_db()
+
+    try:
+        user = connection.execute("""
+            SELECT id, name, email, password_hash
+            FROM users
+            WHERE email = ?
+        """, (email,)).fetchone()
+
+        if not user or not check_password_hash(
+            user["password_hash"],
+            password
+        ):
+            return safe_error_response(
+                "Invalid email or password.",
+                401
+            )
+
+        token = create_auth_token(user["id"])
+
+        return jsonify({
+            "success": True,
+            "message": "Login successful.",
+            "token": token,
+            "user": {
+                "id": user["id"],
+                "name": user["name"],
+                "email": user["email"]
+            }
+        })
+
+    finally:
+        connection.close()
+
+
+# =========================================================
+# VERIFY AUTH API
+# =========================================================
+
+@app.route("/api/auth/verify", methods=["GET"])
+def auth_verify():
+    user = get_authenticated_user()
+
+    if not user:
+        return safe_error_response(
+            "Invalid or expired token.",
+            401
+        )
+
+    return jsonify({
+        "success": True,
+        "authenticated": True,
+        "user": user
+    })
+
+
+# =========================================================
+# LOGOUT API
+# =========================================================
+
+@app.route("/api/auth/logout", methods=["POST"])
+def auth_logout():
+    return jsonify({
+        "success": True,
+        "message": "Logout successful. Remove token from frontend."
+    })
 # =========================================================
 # HELPERS
 # =========================================================
@@ -1527,8 +1824,9 @@ def internal_server_error(error):
 # =========================================================
 # RUN SERVER
 # =========================================================
-
 if __name__ == "__main__":
+    init_auth_database()
+
     debug_mode = (
         os.getenv("GIGNOVA_DEBUG", "false").lower()
         in ("true", "1", "yes")
